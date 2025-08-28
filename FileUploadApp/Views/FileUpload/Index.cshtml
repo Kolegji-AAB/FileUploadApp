@@ -1,0 +1,332 @@
+﻿@model FileUploadApp.Models.FileUploadRequest
+
+@{
+    ViewData["Title"] = "File Upload Application";
+}
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card shadow">
+                <div class="card-header bg-primary text-white">
+                    <h3 class="mb-0"><i class="fas fa-upload me-2"></i>Upload Files</h3>
+                </div>
+                <div class="card-body">
+                    <form asp-action="Upload" method="post" enctype="multipart/form-data" id="uploadForm">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="mb-3">
+                                    <label asp-for="Name" class="form-label fw-bold"></label>
+                                    <input asp-for="Name" class="form-control" placeholder="Enter request name" />
+                                    <span asp-validation-for="Name" class="text-danger small"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label asp-for="Description" class="form-label fw-bold"></label>
+                            <textarea asp-for="Description" class="form-control" rows="3"
+                                      placeholder="Enter description for this upload request"></textarea>
+                            <span asp-validation-for="Description" class="text-danger small"></span>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="fileInput" class="form-label fw-bold">Select Files</label>
+                            <input type="file" id="fileInput" name="Files" class="form-control"
+                                   multiple accept="*/*" />
+                            <div class="form-text">
+                                <i class="fas fa-info-circle"></i>
+                                You can select multiple files. Supported formats: Images, PDFs, Text files, and more. Max size: 50MB per file.
+                            </div>
+                        </div>
+
+                        <div id="filePreviewContainer" class="mb-3" style="display: none;">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h5 class="mb-0"><i class="fas fa-eye me-2"></i>File Previews</h5>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearPreviews()">
+                                    <i class="fas fa-trash"></i> Clear All
+                                </button>
+                            </div>
+                            <div id="filePreviews" class="row"></div>
+                        </div>
+
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
+                                <i class="fas fa-cloud-upload-alt me-2"></i>Upload Files
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal for full file preview -->
+<div class="modal fade" id="filePreviewModal" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="previewModalTitle">
+                    <i class="fas fa-file me-2"></i>File Preview
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="previewModalBody" style="max-height: 70vh; overflow-y: auto;">
+                <!-- Preview content will be loaded here -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Loading overlay -->
+<div id="loadingOverlay" class="position-fixed top-0 start-0 w-100 h-100 d-none"
+     style="background: rgba(0,0,0,0.5); z-index: 9999;">
+    <div class="d-flex justify-content-center align-items-center h-100">
+        <div class="text-center text-white">
+            <div class="spinner-border mb-3" role="status"></div>
+            <div>Processing files...</div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        let selectedFiles = [];
+
+        document.getElementById('fileInput').addEventListener('change', function(e) {
+            const files = e.target.files;
+            const container = document.getElementById('filePreviewContainer');
+            const previews = document.getElementById('filePreviews');
+
+            if (files.length > 0) {
+                container.style.display = 'block';
+                selectedFiles = Array.from(files);
+                previews.innerHTML = '<div class="col-12 text-center mb-3"><div class="spinner-border" role="status"></div><p class="mt-2">Generating previews...</p></div>';
+
+                // Process files sequentially to avoid overwhelming the server
+                processFilesSequentially(selectedFiles, 0);
+            } else {
+                container.style.display = 'none';
+                selectedFiles = [];
+            }
+        });
+
+        function processFilesSequentially(files, index) {
+            if (index >= files.length) {
+                // All files processed, remove loading indicator
+                const loadingDiv = document.querySelector('#filePreviews .spinner-border')?.parentElement?.parentElement;
+                if (loadingDiv) loadingDiv.remove();
+                return;
+            }
+
+            const file = files[index];
+            previewFile(file, index, () => {
+                // Process next file after current one is done
+                processFilesSequentially(files, index + 1);
+            });
+        }
+
+        function previewFile(file, index, callback) {
+            const formData = new FormData();
+            formData.append('file', file);
+
+            fetch('/FileUpload/PreviewFile', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    createPreviewCard(data.fileInfo, index);
+                } else {
+                    createErrorCard(file.name, data.message, index);
+                }
+                if (callback) callback();
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                createErrorCard(file.name, 'Failed to process file', index);
+                if (callback) callback();
+            });
+        }
+
+        function createPreviewCard(fileInfo, index) {
+            const previews = document.getElementById('filePreviews');
+            const cardDiv = document.createElement('div');
+            cardDiv.className = 'col-lg-4 col-md-6 mb-3';
+            cardDiv.id = `preview-card-${index}`;
+
+            let previewContent = '';
+            let previewClass = 'preview-clickable';
+
+            if (fileInfo.isImage) {
+                previewContent = `
+                    <div class="${previewClass}" onclick="showFullPreview('${escapeHtml(fileInfo.fileName)}', 'image', '${fileInfo.contentType}', '${fileInfo.base64Content}')">
+                        <img src="data:${fileInfo.contentType};base64,${fileInfo.base64Content}"
+                             class="img-thumbnail w-100" style="max-height: 120px; object-fit: cover;" />
+                        <div class="text-center mt-2">
+                            <small class="text-muted">Click to view full size</small>
+                        </div>
+                    </div>`;
+            } else if (fileInfo.isPdf) {
+                previewContent = `
+                    <div class="${previewClass} text-center p-3" onclick="showFullPreview('${escapeHtml(fileInfo.fileName)}', 'pdf', '${fileInfo.contentType}', '${fileInfo.base64Content}')">
+                        <i class="fas fa-file-pdf fa-4x text-danger mb-2"></i>
+                        <div><small class="text-muted">Click to preview PDF</small></div>
+                    </div>`;
+            } else if (fileInfo.isText) {
+                const truncatedContent = fileInfo.content.length > 150 ?
+                    fileInfo.content.substring(0, 150) + '...' : fileInfo.content;
+                previewContent = `
+                    <div class="${previewClass} p-2 border rounded" style="background: #f8f9fa;"
+                         onclick="showFullPreview('${escapeHtml(fileInfo.fileName)}', 'text', '${fileInfo.contentType}', '', '${encodeURIComponent(fileInfo.content)}')">
+                        <pre class="mb-0 small text-truncate" style="font-size: 0.75em; white-space: pre-wrap;">${escapeHtml(truncatedContent)}</pre>
+                        <div class="text-center mt-2">
+                            <small class="text-muted">Click to view full content</small>
+                        </div>
+                    </div>`;
+            } else {
+                previewContent = `
+                    <div class="text-center p-3">
+                        <i class="fas ${fileInfo.fileIcon} fa-4x text-secondary mb-2"></i>
+                        <div><small class="text-muted">Binary file - no preview available</small></div>
+                    </div>`;
+            }
+
+            cardDiv.innerHTML = `
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body p-2">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h6 class="card-title mb-0 text-truncate" title="${escapeHtml(fileInfo.fileName)}">
+                                <i class="fas ${fileInfo.fileIcon} me-1"></i>
+                                ${escapeHtml(fileInfo.fileName)}
+                            </h6>
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="removePreview(${index})" title="Remove">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                        <p class="card-text text-muted small mb-2">Size: ${fileInfo.sizeFormatted}</p>
+                        ${previewContent}
+                    </div>
+                </div>
+            `;
+
+            // Remove loading indicator if it's the first card
+            if (index === 0) {
+                const loadingDiv = document.querySelector('#filePreviews .spinner-border')?.parentElement?.parentElement;
+                if (loadingDiv) loadingDiv.remove();
+            }
+
+            previews.appendChild(cardDiv);
+        }
+
+        function createErrorCard(fileName, errorMessage, index) {
+            const previews = document.getElementById('filePreviews');
+            const cardDiv = document.createElement('div');
+            cardDiv.className = 'col-lg-4 col-md-6 mb-3';
+            cardDiv.id = `preview-card-${index}`;
+
+            cardDiv.innerHTML = `
+                <div class="card h-100 border-danger">
+                    <div class="card-body p-2">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <h6 class="card-title mb-0 text-truncate text-danger" title="${escapeHtml(fileName)}">
+                                <i class="fas fa-exclamation-triangle me-1"></i>
+                                ${escapeHtml(fileName)}
+                            </h6>
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="removePreview(${index})">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                        <div class="alert alert-danger small mb-0" role="alert">
+                            ${escapeHtml(errorMessage)}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            previews.appendChild(cardDiv);
+        }
+
+        function showFullPreview(fileName, type, contentType, base64Content, textContent = '') {
+            const modal = new bootstrap.Modal(document.getElementById('filePreviewModal'));
+            const modalTitle = document.getElementById('previewModalTitle');
+            const modalBody = document.getElementById('previewModalBody');
+
+            modalTitle.innerHTML = `<i class="fas fa-file me-2"></i>${escapeHtml(fileName)}`;
+
+            let content = '';
+            if (type === 'image') {
+                content = `<div class="text-center">
+                    <img src="data:${contentType};base64,${base64Content}" class="img-fluid" style="max-height: 60vh;" />
+                </div>`;
+            } else if (type === 'pdf') {
+                content = `<embed src="data:${contentType};base64,${base64Content}" width="100%" height="600px" type="application/pdf" />`;
+            } else if (type === 'text') {
+                const decodedContent = decodeURIComponent(textContent);
+                content = `<pre class="p-3 border rounded bg-light" style="max-height: 500px; overflow-y: auto; white-space: pre-wrap;">${escapeHtml(decodedContent)}</pre>`;
+            }
+
+            modalBody.innerHTML = content;
+            modal.show();
+        }
+
+        function removePreview(index) {
+            const card = document.getElementById(`preview-card-${index}`);
+            if (card) {
+                card.remove();
+            }
+
+            // Remove from selectedFiles array and update file input
+            selectedFiles.splice(index, 1);
+            updateFileInput();
+
+            // Hide container if no previews left
+            if (selectedFiles.length === 0) {
+                document.getElementById('filePreviewContainer').style.display = 'none';
+            }
+        }
+
+        function clearPreviews() {
+            document.getElementById('filePreviews').innerHTML = '';
+            document.getElementById('filePreviewContainer').style.display = 'none';
+            document.getElementById('fileInput').value = '';
+            selectedFiles = [];
+        }
+
+        function updateFileInput() {
+            const dt = new DataTransfer();
+            selectedFiles.forEach(file => dt.items.add(file));
+            document.getElementById('fileInput').files = dt.files;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Add styles
+        const style = document.createElement('style');
+        style.textContent = `
+            .preview-clickable {
+                cursor: pointer;
+                transition: transform 0.2s;
+            }
+            .preview-clickable:hover {
+                transform: scale(1.02);
+            }
+            .card {
+                transition: box-shadow 0.2s;
+            }
+            .card:hover {
+                box-shadow: 0 4px 8px rgba(0,0,0,0.1) !important;
+            }
+        `;
+        document.head.appendChild(style);
+    </script>
+}

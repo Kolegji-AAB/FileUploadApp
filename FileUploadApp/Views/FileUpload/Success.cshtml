@@ -1,0 +1,102 @@
+﻿@{
+    ViewData["Title"] = "Upload Successful";
+}
+
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-md-10">
+            <div class="card shadow">
+                <div class="card-header bg-success text-white">
+                    <h3 class="mb-0">
+                        <i class="fas fa-check-circle me-2"></i>Upload Successful!
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <div class="alert alert-success d-flex align-items-center" role="alert">
+                        <i class="fas fa-info-circle me-2"></i>
+                        <div>@ViewBag.Message</div>
+                    </div>
+
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <h5><i class="fas fa-info me-2"></i>Request Details</h5>
+                            <div class="card bg-light">
+                                <div class="card-body">
+                                    <p class="mb-2"><strong>Name:</strong> @ViewBag.RequestName</p>
+                                    <p class="mb-0"><strong>Description:</strong> @ViewBag.RequestDescription</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (ViewBag.UploadedFiles != null)
+                    {
+                        var uploadedFiles = ViewBag.UploadedFiles as List<(string OriginalName, string StoredName, string ContentType)>;
+                        <h5><i class="fas fa-files me-2"></i>Uploaded Files (@uploadedFiles.Count)</h5>
+                        <div class="row">
+                            @foreach (var file in uploadedFiles)
+                            {
+                                <div class="col-lg-4 col-md-6 mb-3">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <h6 class="card-title d-flex align-items-center">
+                                                <i class="fas @GetFileIcon(file.ContentType) me-2"></i>
+                                                <span class="text-truncate" title="@file.OriginalName">@file.OriginalName</span>
+                                            </h6>
+                                            <div class="btn-group w-100" role="group">
+                                                @if (file.ContentType == "application/pdf")
+                                                {
+                                                    <a href="@Url.Action("ViewFile", new { fileName = file.StoredName })"
+                                                       target="_blank" class="btn btn-outline-primary btn-sm">
+                                                        <i class="fas fa-eye me-1"></i>Preview
+                                                    </a>
+                                                }
+                                                else if (file.ContentType.StartsWith("image/"))
+                                                {
+                                                    <a href="@Url.Action("ViewFile", new { fileName = file.StoredName })"
+                                                       target="_blank" class="btn btn-outline-primary btn-sm">
+                                                        <i class="fas fa-eye me-1"></i>View
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <a href="@Url.Action("ViewFile", new { fileName = file.StoredName })"
+                                                       target="_blank" class="btn btn-outline-primary btn-sm">
+                                                        <i class="fas fa-external-link-alt me-1"></i>Open
+                                                    </a>
+                                                }
+                                                <a href="@Url.Action("DownloadFile", new { fileName = file.StoredName })"
+                                                   class="btn btn-outline-secondary btn-sm">
+                                                    <i class="fas fa-download me-1"></i>Download
+                                                </a>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <div class="mt-4 text-center">
+                        <a href="@Url.Action("Index")" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i>Upload More Files
+                        </a>
+                        <a href="@Url.Action("Index", "Home")" class="btn btn-secondary ms-2">
+                            <i class="fas fa-home me-2"></i>Home
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@functions {
+    string GetFileIcon(string contentType)
+    {
+        if (contentType.StartsWith("image/")) return "fa-file-image text-primary";
+        if (contentType == "application/pdf") return "fa-file-pdf text-danger";
+        if (contentType.StartsWith("text/") || contentType.Contains("json") || contentType.Contains("xml")) return "fa-file-text text-info";
+        return "fa-file text-secondary";
+    }
+}
